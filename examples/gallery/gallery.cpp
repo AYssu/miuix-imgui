@@ -760,7 +760,12 @@ struct Gallery {
         if (skui::BeginCard("about")) {
             skui::ListItem("lib", "sk-imgui-ui", nullptr, skui::GetVersion(), false);
             skui::Divider();
-            skui::ListItem("renderer", "渲染接口", nullptr, "Vulkan", false);
+            const char *renderer=ImGui::GetIO().BackendRendererName;
+            const char *renderer_label=!renderer ? "未初始化" :
+                std::strcmp(renderer,"skui_cpu")==0 ? "CPU" :
+                std::strcmp(renderer,"imgui_impl_vulkan")==0 ? "Vulkan" :
+                std::strcmp(renderer,"imgui_impl_opengl3")==0 ? "OpenGL" : renderer;
+            skui::ListItem("renderer", "渲染接口", nullptr, renderer_label, false);
             char fps[32];
             std::snprintf(fps, sizeof(fps), "%.0f FPS", ImGui::GetIO().Framerate);
             skui::ListItem("fps", "实时帧率", nullptr, fps, false);
