@@ -1,0 +1,13 @@
+By Emil Ernerfeldt 2018
+
+This software is dual-licensed to the public domain and under the following
+license: you are granted a perpetual, irrevocable license to copy, modify,
+publish, and distribute this file as you see fit.
+
+Applies to the adapted rasterization routines in
+src/Android_Graphics/SoftwareRenderer.cpp.
+
+Source supplied by the project author: cpu渲染示例_20261125.zip,
+jni/src/imgui_sw.cpp and jni/include/imgui/imgui_sw.hpp.
+The supplied files retain the license above; their README permits reuse of
+the Android output example. No bundled binaries or ImGui copy were imported.

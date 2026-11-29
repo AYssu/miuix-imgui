@@ -13,7 +13,8 @@ class GraphicsManager {
 public:
     enum GraphicsAPI {
         OPENGL,
-        VULKAN
+        VULKAN,
+        CPU
     };
 
     static std::unique_ptr<AndroidImgui> getGraphicsInterface(GraphicsAPI api);

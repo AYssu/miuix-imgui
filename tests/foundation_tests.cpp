@@ -143,14 +143,17 @@ void Preferences() {
     source.theme.accent=ImVec4(.07f,.2f,.7f,.9f);source.theme.motion_damping=1.2f;
     source.theme.tokens.text_scale=1.3f;source.theme.tokens.card_radius=7;source.theme.tokens.control_radius=4;
     source.wide=true;source.sidebar_expanded=false;source.position=ImVec2(.1f,.2f);source.size=ImVec2(.8f,.7f);
+    source.rendering.backend=gallery::RenderBackend::CPU;source.rendering.capture_protected=true;
     auto encoded=gallery::EncodePreferences(source);CHECK(!encoded.empty());
     CHECK(gallery::DecodePreferences(encoded,decoded));
     CHECK(gallery::EncodePreferences(decoded)==encoded);
     CHECK(gallery::DecodePreferences("version=0\ndark=1\nfuture_setting=ignored\n",decoded));
     CHECK(decoded.theme.dark && decoded.theme.animations && Near(decoded.theme.tokens.text_scale,1));
+    CHECK(decoded.rendering.backend==gallery::RenderBackend::Vulkan && !decoded.rendering.capture_protected);
     for (auto text : {"", "dark=1\n", "version=2\n", "version=1\ndark=2\n", "version=1\ndark=1\ndark=0\n",
             "version=1\ntext_scale=nan\n", "version=1\nmotion=0 1 1\n", "version=1\nposition=-1 0\n",
-            "version=1\nsize=0 0\n", "version=1\ntext_scale=1 rubbish\n", "version=1\nradii=-1 3\n", "version=1\nposition=1 1\n"}) {
+            "version=1\nsize=0 0\n", "version=1\ntext_scale=1 rubbish\n", "version=1\nradii=-1 3\n", "version=1\nposition=1 1\n",
+            "version=1\nrenderer=3\n", "version=1\nrenderer=-1\n", "version=1\ncapture_protected=2\n"}) {
         auto before=gallery::EncodePreferences(decoded);
         CHECK(!gallery::DecodePreferences(text,decoded));CHECK(gallery::EncodePreferences(decoded)==before);
     }

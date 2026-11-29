@@ -29,7 +29,11 @@ CC=clang CXX=clang++ \
 主机测试使用真实 ImGui 帧及合成输入，覆盖路由、控件事件、禁用/取消点击、缩放、
 拖动/滚动、选择与级联菜单、弹层层级、UTF-8 编辑回填、折叠/侧栏/提示等动画。
 折叠与侧栏已有 30/60/120 Hz 时间步长测试；不是所有动画都已逐一覆盖三种频率。
-CTest 注册 `skui-tests`、`skui-advanced-tests`、`skui-foundation-tests`、`skui-runtime-tests`、`skui-devtools-tests`、`skui-keyboard-tests` 和 `skui-touch-tests`；POSIX 另注册 `skui-gallery-tests`。
+CTest 注册 `skui-tests`、`skui-advanced-tests`、`skui-foundation-tests`、`skui-runtime-tests`、`skui-devtools-tests`、`skui-keyboard-tests` 和 `skui-touch-tests`；POSIX 另注册 `skui-gallery-tests` 和 `skui-software-tests`。
+软件后端回归直接检查 RGBA 像素：预乘透明度、圆角、动态字体、纹理更新与重新初始化、
+行距 / 行尾保护、方形缓冲不拉伸、视口原点与 framebuffer scale、64K 顶点和显式索引偏移。
+另比较单线程 / 分带绘制结果，检查未知纹理安全跳过、回调只执行一次，以及完整指纹随顶点 / 纹理修改而失效。
+另覆盖 `AddDrawList` 组装的独立窗口绘制数据，以及远离原点的圆角图像 UV 精度，防止子窗口空白和 Glass 条纹。
 Gallery 回归运行完整页面与实际触摸区域收集，检查右上角缩小 / 点击恢复、拖动不误展开、
 小幅触摸抖动、轨迹衰减、旋转边界、恢复后的窗口尺寸 / 位置，以及关闭动画后的闲置重绘停止。
 将 ImGui 闲置缓存回收时间缩短，验证主窗口 ID 栈被清空后仍能恢复，并检查粒子顶点有限、有界。
@@ -73,6 +77,20 @@ POSIX 主机还测试设置编解码、版本 / 默认值、损坏 / 超长输�
 同机 Release CPU 探针中，100 帧预热后 3000 帧、每帧 12 个按钮的 ApplyTheme 中位数约
 0.63 微秒，整帧 CPU 绘制中位数约 52.2 微秒；10 万次采样器循环开启时平均约 0.27 微秒。
 探针没有原生窗口或 GPU 提交，不能用这些数字代表实际 Gallery 帧时间或功耗。
+
+## CPU 后端验证 · 2026-11-30
+
+小米 23049RAD8C / Android 13 / arm64-v8a，ADB 真机验证 CPU Gallery 字体、透明圆角、滚动、
+Glass 与 WindowListPopup 独立窗口的显示、遮罩和外部关闭回收。
+同一进程内反复切换 CPU / Vulkan / OpenGL，页面和设置保持；CPU 下开启防录屏后，
+系统截图与 `screenrecord` 不包含 Demo，关闭后重新可见。独立子窗口同样未出现在截图中，
+SurfaceFlinger 确认它继承保护标志 `0xc0`。
+修复并复查了 CPU 圆角纹理插值条纹及 ImGui 1.93 独立窗口绘制列表兼容问题。
+
+Clang 主机 9 项 CTest、ASan / UBSan 全部通过；SDL2 offscreen 实际绘制检查通过。
+Android arm64 Gallery 构建和 16 KiB ELF 对齐通过；上述 Vulkan 交换链故障注入真机回归通过。
+本轮进程、子窗口及上传文件已清理，未修改设备旋转设置；测试图片和录屏只存放于忽略的构建目录。
+本轮 CPU / 防录屏实测范围限于该小米设备，其他 ROM 和系统版本需分别验证。
 
 ## 按改动选择门槛
 

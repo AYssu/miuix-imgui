@@ -101,6 +101,8 @@ struct Gallery {
     bool developer_tools=false,show_metrics=false,show_ids=false;
     std::string preferences_path;
     Preferences saved;
+    RenderOptions rendering;
+    bool native_rendering=false;
     bool save_requested = false, auto_save = false;
     DataLoader data_loader;
     std::vector<DataRow> data_rows;
@@ -212,6 +214,7 @@ struct Gallery {
     Preferences CapturePreferences() const {
         Preferences p=saved;
         p.theme=theme; p.wide=wide; p.sidebar_expanded=sidebar_expanded;
+        p.rendering=rendering;
         return p;
     }
     void ConfigurePreferences(const char *path) {
@@ -222,6 +225,7 @@ struct Gallery {
         auto_save=result==LoadResult::Loaded || result==LoadResult::Missing;
         if (result==LoadResult::Loaded) {
             theme=saved.theme; wide=saved.wide; sidebar_expanded=saved.sidebar_expanded;
+            rendering=saved.rendering;
         } else if (!auto_save) Message("设置读取失败，已使用默认值；原文件会保留，手动保存后才会替换。");
     }
     void FlushPreferences(bool exiting) {
@@ -687,6 +691,19 @@ struct Gallery {
         skui::EndCard();
     }
     void Settings() {
+        if(native_rendering) {
+            skui::Section("渲染与隐私");
+            if(skui::BeginCard("native-rendering")) {
+                const skui::ChoiceItem backends[]={{"Vulkan","GPU 渲染"},{"OpenGL","GPU 渲染"},{"CPU","软件光栅渲染"}};
+                int selected=int(rendering.backend);
+                if(skui::Dropdown("渲染后端",&selected,backends,3,"切换时保留当前页面与控件状态"))
+                    rendering.backend=static_cast<RenderBackend>(selected);
+                skui::InspectLastItem("settings/renderer");
+                skui::Toggle("防录屏",&rendering.capture_protected,"从系统截图、录屏中隐藏主窗口与独立子窗口");
+                skui::InspectLastItem("settings/capture-protected");
+            }
+            skui::EndCard();
+        }
         skui::Section("外观");
         if (skui::BeginCard("appearance")) {
             skui::Toggle("深色模式", &theme.dark, "修改后，组件与页面一起更新");
@@ -891,6 +908,8 @@ float FontScale() { return 35.2f; }
 skui::FrameProfiler &Profiler() { return app.profiler; }
 void ConfigurePreferences(const char *path) { app.ConfigurePreferences(path); }
 void FlushPreferences(bool exiting) { app.FlushPreferences(exiting); }
+RenderOptions RenderingOptions() {return app.rendering;}
+void ConfigureRendering(RenderOptions options) {app.native_rendering=true;app.rendering=options;}
 void SetWakeHandler(void (*handler)(void *),void *user) {app.data_loader.SetWakeHandler(handler,user);}
 void Shutdown() {app.data_loader.Shutdown();app.data_loader.SetWakeHandler(nullptr);}
 } // namespace gallery

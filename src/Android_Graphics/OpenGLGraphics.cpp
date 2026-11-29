@@ -17,27 +17,27 @@ bool OpenGLGraphics::Create() {
                                      EGL_WINDOW_BIT, EGL_NONE};
 
     m_EglDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    eglInitialize(m_EglDisplay, nullptr, nullptr);
+    if(m_EglDisplay==EGL_NO_DISPLAY || !eglInitialize(m_EglDisplay, nullptr, nullptr)) return false;
     EGLint num_configs = 0;
-    eglChooseConfig(m_EglDisplay, egl_attributes, nullptr, 0, &num_configs);
-    EGLConfig egl_config;
-    eglChooseConfig(m_EglDisplay, egl_attributes, &egl_config, 1, &num_configs);
+    EGLConfig egl_config{};
+    if(!eglChooseConfig(m_EglDisplay, egl_attributes, &egl_config, 1, &num_configs) || !num_configs) return false;
     m_EglConfig=egl_config;
     EGLint egl_format;
-    eglGetConfigAttrib(m_EglDisplay, egl_config, EGL_NATIVE_VISUAL_ID, &egl_format);
-    ANativeWindow_setBuffersGeometry(m_Window, 0, 0, egl_format);
+    if(!eglGetConfigAttrib(m_EglDisplay, egl_config, EGL_NATIVE_VISUAL_ID, &egl_format) ||
+       ANativeWindow_setBuffersGeometry(m_Window, 0, 0, egl_format)!=0) return false;
 
     const EGLint egl_context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
     m_EglContext = eglCreateContext(m_EglDisplay, egl_config, EGL_NO_CONTEXT,
                                     egl_context_attributes);
     m_EglSurface = eglCreateWindowSurface(m_EglDisplay, egl_config, m_Window, nullptr);
-    eglMakeCurrent(m_EglDisplay, m_EglSurface, m_EglSurface, m_EglContext);
+    if(m_EglContext==EGL_NO_CONTEXT || m_EglSurface==EGL_NO_SURFACE ||
+       !eglMakeCurrent(m_EglDisplay, m_EglSurface, m_EglSurface, m_EglContext)) return false;
     glClearColor(0.0, 0.0, 0.0, 0.0);
     return true;
 }
 
-void OpenGLGraphics::Setup() {
-    ImGui_ImplOpenGL3_Init("#version 300 es");
+bool OpenGLGraphics::Setup() {
+    return ImGui_ImplOpenGL3_Init("#version 300 es");
 }
 
 void OpenGLGraphics::PrepareFrame(bool resize) {
@@ -65,7 +65,7 @@ bool OpenGLGraphics::RenderPlatformWindow(unsigned int id,ImDrawData *data) {
     auto &layer=m_Layers[id];
     if(!layer.window) {
         char name[48];snprintf(name,sizeof(name),"skui-window-%08x",id);
-        layer.window=android::ANativeWindowCreator::Create(name,ANativeWindow_getWidth(m_Window),ANativeWindow_getHeight(m_Window),false);
+        layer.window=android::ANativeWindowCreator::Create(name,ANativeWindow_getWidth(m_Window),ANativeWindow_getHeight(m_Window),m_CaptureProtected);
         if(!layer.window) {m_Layers.erase(id);return false;}
         EGLint format;eglGetConfigAttrib(m_EglDisplay,m_EglConfig,EGL_NATIVE_VISUAL_ID,&format);
         ANativeWindow_setBuffersGeometry(layer.window,0,0,format);
@@ -87,9 +87,10 @@ void OpenGLGraphics::ClosePlatformWindows() {
 }
 
 void OpenGLGraphics::Cleanup() {
+    if(m_EglDisplay==EGL_NO_DISPLAY) return;
     eglMakeCurrent(m_EglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-    eglDestroyContext(m_EglDisplay, m_EglContext);
-    eglDestroySurface(m_EglDisplay, m_EglSurface);
+    if(m_EglContext!=EGL_NO_CONTEXT) eglDestroyContext(m_EglDisplay, m_EglContext);
+    if(m_EglSurface!=EGL_NO_SURFACE) eglDestroySurface(m_EglDisplay, m_EglSurface);
     eglTerminate(m_EglDisplay);
     m_EglDisplay = EGL_NO_DISPLAY;
     m_EglSurface = EGL_NO_SURFACE;

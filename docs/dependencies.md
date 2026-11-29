@@ -33,6 +33,15 @@ SDL2 后端从上述已校验归档中提取，保持原文：`imgui_impl_sdl2.h
 字体图集的清空、宿主上下文切换和路由绘制应在同一渲染线程上管理，
 关闭时先停止绘制，再关闭渲染后端和 ImGui 上下文。
 
+## CPU 软件光栅器
+
+输入为项目作者提供的 `cpu渲染示例_20261125.zip`，归档 SHA-256：
+`4f80ab148437bf2cba8dead9c9bc5f2623a5c879a7da33beed467c9e5f72a6e4`。
+仅改编 `imgui_sw.cpp` / `imgui_sw.hpp` 的光栅化实现；不引入示例的 ImGui 副本、
+窗口适配或任何二进制。Emil Ernerfeldt 原始许可及本地改编说明见
+[第三方清单](../THIRD_PARTY_NOTICES.md) 和 [许可原文](../LICENSES/imgui-sw.txt)。
+CPU 后端使用当前 ImGui 的动态纹理协议，回归入口 `skui-software-tests` 已进入主机 / Sanitizer CI。
+
 ## 升级与回退流程
 
 核心、`imgui_internal.h`、渲染后端与 FreeType 适配必须一起更新，不能混用不同版本。

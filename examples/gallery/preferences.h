@@ -1,5 +1,6 @@
 #pragma once
 #include "skui/skui.h"
+#include "render_options.h"
 #include <string>
 #include <string_view>
 
@@ -8,6 +9,7 @@ namespace gallery {
 // or reads/writes files. Geometry is normalized against the visible display.
 struct Preferences {
     skui::Theme theme;
+    RenderOptions rendering;
     bool wide = false, sidebar_expanded = true;
     ImVec2 position{.035f,.065f}, size{.93f,.85f};
 };

@@ -50,6 +50,13 @@ target_compile_features(skui-navigation INTERFACE cxx_std_17)
 set(SKUI_GALLERY_SOURCES examples/gallery/gallery.cpp examples/gallery/preferences.cpp
     examples/gallery/data_model.cpp examples/gallery/floating_orb.cpp)
 
+if(SKUI_BUILD_ANDROID_DEMO OR (SKUI_BUILD_TESTS AND UNIX))
+    find_package(Threads REQUIRED)
+    add_library(skui-software-renderer STATIC src/Android_Graphics/SoftwareRenderer.cpp)
+    target_include_directories(skui-software-renderer PUBLIC include/Android_Graphics)
+    target_link_libraries(skui-software-renderer PUBLIC ${SKUI_IMGUI} Threads::Threads)
+endif()
+
 if(SKUI_BUILD_DESKTOP_DEMO)
     if(ANDROID OR NOT UNIX)
         message(FATAL_ERROR "The desktop gallery currently requires a POSIX desktop host; the UI library has no such dependency")
@@ -118,6 +125,7 @@ if(SKUI_BUILD_ANDROID_DEMO)
         src/main.cpp src/Android_draw/draw_Gui.cpp ${SKUI_GALLERY_SOURCES}
         src/Android_touch/TouchHelperA.cpp src/Android_touch/TouchRegions.cpp
         src/Android_Graphics/GraphicsManager.cpp src/Android_Graphics/OpenGLGraphics.cpp
+        src/Android_Graphics/CpuGraphics.cpp
         src/Android_Graphics/VulkanGraphics.cpp src/Android_Graphics/vulkan_wrapper.cpp
         src/Android_my_imgui/AndroidImgui.cpp src/Android_my_imgui/my_imgui.cpp
         src/Android_my_imgui/my_imgui_impl_android.cpp
@@ -133,7 +141,7 @@ if(SKUI_BUILD_ANDROID_DEMO)
         include/Android_my_imgui include/Android_touch include/My_Utils
         include/My_Utils/stb_image include/ImGui/backends include/ImGui/misc/freetype)
     target_compile_definitions(sk-imgui-ui PRIVATE VK_USE_PLATFORM_ANDROID_KHR IMGUI_IMPL_VULKAN_NO_PROTOTYPES)
-    target_link_libraries(sk-imgui-ui PRIVATE skui::ui skui::navigation Threads::Threads log android EGL GLESv3 z)
+    target_link_libraries(sk-imgui-ui PRIVATE skui::ui skui::navigation skui-software-renderer Threads::Threads log android EGL GLESv3 z)
     target_link_options(sk-imgui-ui PRIVATE "-Wl,-z,max-page-size=16384")
     # Explicit device regression target; excluded from the shipping build.
     add_executable(skui-ime-tests EXCLUDE_FROM_ALL tests/android_ime_tests.cpp
@@ -189,6 +197,11 @@ endif()
 if(SKUI_BUILD_TESTS)
     find_package(Threads REQUIRED)
     enable_testing()
+    if(UNIX)
+        add_executable(skui-software-tests tests/software_renderer_tests.cpp)
+        target_link_libraries(skui-software-tests PRIVATE skui-software-renderer)
+        add_test(NAME skui-software-tests COMMAND skui-software-tests)
+    endif()
     add_executable(skui-tests tests/skui_tests.cpp)
     target_link_libraries(skui-tests PRIVATE skui::ui skui::navigation)
     add_test(NAME skui-tests COMMAND skui-tests)

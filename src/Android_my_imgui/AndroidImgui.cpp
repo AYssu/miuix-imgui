@@ -5,17 +5,19 @@
 #include "stb_image.h"
 #include "skui/skui.h"
 
-bool AndroidImgui::Init_Render(ANativeWindow *window, float width, float height) {
+bool AndroidImgui::Init_Render(ANativeWindow *window, float width, float height,bool create_context,bool capture_protected) {
+    if(!window) return false;
     m_Window = window;
     m_Width = width;
     m_Height = height;
+    m_CaptureProtected=capture_protected;
 
     ANativeWindow_acquire(window);
-    Create();
+    if(!Create()) {Cleanup();ANativeWindow_release(m_Window);m_Window=nullptr;return false;}
 
     // Setup Dear ImGui context
     IMGUI_CHECKVERSION();
-    ImGui::CreateContext();
+    if(create_context) ImGui::CreateContext();
     ImGuiIO &io = ImGui::GetIO();
 
     io.IniFilename = nullptr;
@@ -30,7 +32,12 @@ bool AndroidImgui::Init_Render(ANativeWindow *window, float width, float height)
     //style.WindowRounding = 3.f;
     My_ImGui_ImplAndroid_Init(window);
 
-    Setup();
+    if(!Setup()) {
+        if(io.BackendRendererUserData) PrepareShutdown();
+        My_ImGui_ImplAndroid_Shutdown();
+        if(create_context) ImGui::DestroyContext();
+        Cleanup();ANativeWindow_release(m_Window);m_Window=nullptr;return false;
+    }
     skui::SetWindowRenderHandler([](ImGuiID id,ImDrawData *data,void *user) {
         return static_cast<AndroidImgui *>(user)->RenderPlatformWindow(id,data);
     },this);
@@ -49,9 +56,10 @@ void AndroidImgui::EndFrame() {
     Render(ImGui::GetDrawData());
 }
 
-void AndroidImgui::Shutdown() {
+void AndroidImgui::Shutdown(bool destroy_context) {
+    if(!m_Window) return;
     skui::SetWindowRenderHandler(nullptr);
-    skui::SetHapticHandler(nullptr);
+    if(destroy_context) skui::SetHapticHandler(nullptr);
     ClosePlatformWindows();
     for (auto &texture: m_Textures) {
         RemoveTexture(texture);
@@ -59,9 +67,10 @@ void AndroidImgui::Shutdown() {
     m_Textures.clear();
     PrepareShutdown();
     My_ImGui_ImplAndroid_Shutdown();
-    ImGui::DestroyContext();
+    if(destroy_context) ImGui::DestroyContext();
     Cleanup();
     ANativeWindow_release(m_Window);
+    m_Window=nullptr;
 }
 
 TextureInfo AndroidImgui::LoadTextureData(const std::function<unsigned char *(BaseTexData *)> &loadFunc) {
@@ -77,9 +86,8 @@ TextureInfo AndroidImgui::LoadTextureData(const std::function<unsigned char *(Ba
 
     stbi_image_free(image_data);
 
-    if (result != NULL) {
-        m_Textures.push_back(result);
-    }
+    if(!result) return ret_data;
+    m_Textures.push_back(result);
     ret_data.DS = (unsigned long long)result->DS;
     ret_data.w = result->Width;
     ret_data.h = result->Height;

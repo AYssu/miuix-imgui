@@ -26,15 +26,15 @@ static void check_vk_result(VkResult err) {
 #endif
 
 VkPhysicalDevice VulkanGraphics::SetupVulkan_SelectPhysicalDevice() {
-    uint32_t gpu_count;
+    uint32_t gpu_count=0;
     VkResult err = vkEnumeratePhysicalDevices(m_Instance, &gpu_count, nullptr);
-    check_vk_result(err);
-    IM_ASSERT(gpu_count > 0);
+    if(err!=VK_SUCCESS) return VK_NULL_HANDLE;
+    if(!gpu_count) return VK_NULL_HANDLE;
 
     ImVector<VkPhysicalDevice> gpus;
     gpus.resize(gpu_count);
     err = vkEnumeratePhysicalDevices(m_Instance, &gpu_count, gpus.Data);
-    check_vk_result(err);
+    if(err!=VK_SUCCESS) return VK_NULL_HANDLE;
 
     // If a number >1 of GPUs got reported, find discrete GPU if present, or use first one available. This covers
     // most common cases (multi-gpu/integrated+dedicated graphics). Handling more complicated setups (multiple
@@ -53,18 +53,22 @@ VkPhysicalDevice VulkanGraphics::SetupVulkan_SelectPhysicalDevice() {
 }
 
 bool VulkanGraphics::Create() {
-    if (InitVulkan() != 1) {
+    static const bool available=InitVulkan()==1;
+    if (!available) {
         fprintf(stderr, "Vulkan is not supported %s\n", dlerror());
-        abort();
+        return false;
     }
 
     wd = std::make_unique<ImGui_ImplVulkanH_Window>();
 
     //为imgui加载vulkan函数
     void *libvulkan = dlopen("libvulkan.so", RTLD_NOW);
-    ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_1, [](const char *function_name, void *handle) -> PFN_vkVoidFunction {
+    if(!libvulkan) return false;
+    bool loaded=ImGui_ImplVulkan_LoadFunctions(VK_API_VERSION_1_1, [](const char *function_name, void *handle) -> PFN_vkVoidFunction {
         return reinterpret_cast<PFN_vkVoidFunction>(dlsym(handle, function_name));
     }, libvulkan);
+    dlclose(libvulkan);
+    if(!loaded) return false;
 
     VkResult err;
     // Create Vulkan Instance
@@ -102,7 +106,7 @@ bool VulkanGraphics::Create() {
 
             // Create Vulkan Instance
             err = vkCreateInstance(&create_info, g_Allocator, &g_Instance);
-            check_vk_result(err);
+            if(err!=VK_SUCCESS) return false;
             free(extensions_ext);
 
             // Get the function pointer (required for any extensions)
@@ -116,17 +120,18 @@ bool VulkanGraphics::Create() {
             debug_report_ci.pfnCallback = debug_report;
             debug_report_ci.pUserData = NULL;
             err = vkCreateDebugReportCallbackEXT(g_Instance, &debug_report_ci, g_Allocator, &g_DebugReport);
-            check_vk_result(err);
+            if(err!=VK_SUCCESS) return false;
 #else
         // Create Vulkan Instance without any debug feature
         err = vkCreateInstance(&create_info, m_Allocator, &m_Instance);
-        check_vk_result(err);
+        if(err!=VK_SUCCESS) return false;
         IM_UNUSED(m_DebugReport);
 #endif
     }
 
     // Select Physical Device (GPU)
     m_PhysicalDevice = SetupVulkan_SelectPhysicalDevice();
+    if(m_PhysicalDevice==VK_NULL_HANDLE) return false;
 
     // Select graphics queue family
     {
@@ -140,7 +145,7 @@ bool VulkanGraphics::Create() {
                 break;
             }
         free(queues);
-        IM_ASSERT(m_QueueFamily != (uint32_t) -1);
+        if(m_QueueFamily==(uint32_t)-1) return false;
     }
 
     // Create Logical Device (with 1 queue)
@@ -172,7 +177,7 @@ bool VulkanGraphics::Create() {
         create_info.enabledExtensionCount = (uint32_t) device_extensions.Size;
         create_info.ppEnabledExtensionNames = device_extensions.Data;
         err = vkCreateDevice(m_PhysicalDevice, &create_info, m_Allocator, &m_Device);
-        check_vk_result(err);
+        if(err!=VK_SUCCESS) return false;
         vkGetDeviceQueue(m_Device, m_QueueFamily, 0, &m_Queue);
     }
     // Create Descriptor Pool
@@ -198,11 +203,11 @@ bool VulkanGraphics::Create() {
         pool_info.poolSizeCount = (uint32_t) IM_ARRAYSIZE(pool_sizes);
         pool_info.pPoolSizes = pool_sizes;
         err = vkCreateDescriptorPool(m_Device, &pool_info, m_Allocator, &m_DescriptorPool);
-        check_vk_result(err);
+        if(err!=VK_SUCCESS) return false;
     }
     {
         // Create Window Surface
-        VkSurfaceKHR surface;
+        VkSurfaceKHR surface=VK_NULL_HANDLE;
         VkAndroidSurfaceCreateInfoKHR createInfo{
                 .sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR,
                 .pNext = nullptr,
@@ -211,7 +216,7 @@ bool VulkanGraphics::Create() {
 
         err = vkCreateAndroidSurfaceKHR(m_Instance, &createInfo, m_Allocator,
                                         &surface);
-        check_vk_result(err);
+        if(err!=VK_SUCCESS) return false;
         wd->Surface = surface;
 
         // Check for WSI support
@@ -219,7 +224,7 @@ bool VulkanGraphics::Create() {
         vkGetPhysicalDeviceSurfaceSupportKHR(m_PhysicalDevice, m_QueueFamily, wd->Surface, &res);
         if (res != VK_TRUE) {
             fprintf(stderr, "Error no WSI support on physical device 0\n");
-            exit(-1);
+            return false;
         }
         // Select Surface Format
         const VkFormat requestSurfaceImageFormat[] = {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
@@ -250,7 +255,7 @@ bool VulkanGraphics::Create() {
     return true;
 }
 
-void VulkanGraphics::Setup() {
+bool VulkanGraphics::Setup() {
     ImGui_ImplVulkan_InitInfo init_info = {};
     init_info.ApiVersion = VK_API_VERSION_1_1;
     init_info.Instance = m_Instance;
@@ -267,7 +272,7 @@ void VulkanGraphics::Setup() {
     init_info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
     init_info.Allocator = m_Allocator;
     init_info.CheckVkResultFn = check_vk_result;
-    ImGui_ImplVulkan_Init(&init_info);
+    return ImGui_ImplVulkan_Init(&init_info);
 }
 
 void VulkanGraphics::PrepareFrame(bool resize) {
@@ -400,7 +405,7 @@ bool VulkanGraphics::RenderPlatformWindow(unsigned int id,ImDrawData *data) {
     auto &layer=m_Layers[id];
     if(!layer.window) {
         char name[48];snprintf(name,sizeof(name),"skui-window-%08x",id);
-        layer.window=android::ANativeWindowCreator::Create(name,ANativeWindow_getWidth(m_Window),ANativeWindow_getHeight(m_Window),false);
+        layer.window=android::ANativeWindowCreator::Create(name,ANativeWindow_getWidth(m_Window),ANativeWindow_getHeight(m_Window),m_CaptureProtected);
         if(!layer.window) {m_Layers.erase(id);return false;}
         layer.target=std::make_unique<ImGui_ImplVulkanH_Window>();
         VkAndroidSurfaceCreateInfoKHR info{};info.sType=VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;info.window=layer.window;
@@ -432,8 +437,11 @@ void VulkanGraphics::ClosePlatformWindows() {
 }
 
 void VulkanGraphics::Cleanup() {
-    ImGui_ImplVulkanH_DestroyWindow(m_Instance, m_Device, wd.get(), m_Allocator);
-    vkDestroyDescriptorPool(m_Device, m_DescriptorPool, m_Allocator);
+    if(m_Device!=VK_NULL_HANDLE) {
+        if(wd) ImGui_ImplVulkanH_DestroyWindow(m_Instance,m_Device,wd.get(),m_Allocator);
+        if(m_DescriptorPool!=VK_NULL_HANDLE) vkDestroyDescriptorPool(m_Device,m_DescriptorPool,m_Allocator);
+    }
+    if(wd && wd->Surface!=VK_NULL_HANDLE) vkDestroySurfaceKHR(m_Instance,wd->Surface,m_Allocator);
 
 #ifdef APP_USE_VULKAN_DEBUG_REPORT
     // Remove the debug report callback
@@ -441,8 +449,9 @@ void VulkanGraphics::Cleanup() {
     vkDestroyDebugReportCallbackEXT(g_Instance, g_DebugReport, g_Allocator);
 #endif // APP_USE_VULKAN_DEBUG_REPORT
 
-    vkDestroyDevice(m_Device, m_Allocator);
-    vkDestroyInstance(m_Instance, m_Allocator);
+    if(m_Device!=VK_NULL_HANDLE) vkDestroyDevice(m_Device,m_Allocator);
+    if(m_Instance!=VK_NULL_HANDLE) vkDestroyInstance(m_Instance,m_Allocator);
+    m_Device=VK_NULL_HANDLE;m_Instance=VK_NULL_HANDLE;m_DescriptorPool=VK_NULL_HANDLE;wd.reset();
 }
 
 // Helper function to find Vulkan memory type bits. See ImGui_ImplVulkan_MemoryType() in imgui_impl_vulkan.cpp

@@ -35,6 +35,7 @@
 /src/ImGui/misc/git_freetype/
 /include/Android_touch/TouchHelper_s.zip
 /src/Android_touch/TouchHelper_s.zip
+/examples/cpu渲染示例_20261125.zip
 
 # Local settings, device captures and editor/OS files
 /.code-review-graph/

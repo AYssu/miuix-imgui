@@ -20,6 +20,28 @@ adb -s <设备序列号> shell "su -c '/data/local/tmp/sk-imgui-ui'"
 窗口间的空白仍交给 Android，弹窗打开期间捕获外部点击以便关闭，键盘区域始终排除。
 横竖屏切换使用同一方形 Surface；交换链失效时即使宽高未变也会重建，不额外暂停半秒。
 可传入 `--settings <文件路径>` 启用 Gallery 设置加载、手动与退出保存，默认不访问设置文件。
+
+在“设置 → 渲染与隐私”选择 Vulkan、OpenGL 或 CPU，也可单独开关“防录屏”。
+后端与开关在完成当前帧后应用，保留当前页面、控件和输入状态；若初始化失败则尝试恢复原设置。
+切换会重建主 Surface 与独立子窗口，避免 CPU 锁定仍由 GPU 占用的缓冲队列。
+主窗口保持方形以兼容旋转；CPU 按真实显示坐标绘制，不会把可见界面拉伸到方形缓冲。
+默认 Vulkan、防录屏关闭；启用设置存储后，这两项一起加载、手动保存和退出保存。
+启动参数可以覆盖已保存值：
+
+```bash
+sk-imgui-ui --renderer cpu
+sk-imgui-ui --renderer opengl --protect-capture
+sk-imgui-ui --settings /path/to/demo.cfg --renderer vulkan --allow-capture
+```
+
+CPU 将 ImGui 绘制数据光栅化到预乘 alpha 的 RGBA8888 缓冲，经 `ANativeWindow_lock` / `unlockAndPost`
+提交；不创建 GPU 渲染上下文。支持动态字体、Glass 纹理、透明度、圆角、顶点偏移和 Window 独立层。
+纹理采用双线性采样，分带工作线程在切换或退出时全部回收；完整绘制数据与纹理修订号未变时跳过提交。
+CPU 路径仍由 Android 系统合成显示，复杂页面的性能需按设备评估。
+
+防录屏通过 Surface 的安全标记保护本 Demo 的主窗口和所有独立 Window 层，
+Android 12+ 同时设置跳过截图标记；不会修改系统录屏或屏幕旋转设置。
+系统键盘与其他应用不属于 Demo 的 Surface；特权捕获方式和厂商实现可能不同。
 设置页提供主题参数和可关闭的性能诊断，详见 [基础能力](foundations.md)。
 右上角 `−` 将 Gallery 收拢为主题色透明粒子悬浮球，内部无实心底盘和底盘阴影；点击球恢复当前页面、窗口位置和尺寸，
 拖动超过 5 dp 后只移动球，松手不会展开。拖动产生短暂轨迹和内部粒子扰动，停下后逐渐衰减。

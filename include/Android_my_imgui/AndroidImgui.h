@@ -36,9 +36,10 @@ struct TextureInfo_gif {
 
 class AndroidImgui {
 protected:
-    ANativeWindow *m_Window;
+    ANativeWindow *m_Window=nullptr;
     float m_Width;
     float m_Height;
+    bool m_CaptureProtected=false;
 
     std::vector<BaseTexData *> m_Textures;
 public:
@@ -51,13 +52,14 @@ public:
     virtual bool RenderPlatformWindow(unsigned int id,ImDrawData *data) {return false;}
     virtual void ClosePlatformWindows() {}
 
-    bool Init_Render(ANativeWindow *window, float width, float height);
+    bool Init_Render(ANativeWindow *window, float width, float height,
+                     bool create_context=true,bool capture_protected=false);
 
     void NewFrame(bool resize = false);
 
     void EndFrame();
 
-    void Shutdown();
+    void Shutdown(bool destroy_context=true);
 
     TextureInfo LoadTextureFromFile(const char *filepath);
 
@@ -71,7 +73,7 @@ private:
 
     virtual bool Create() = 0;
 
-    virtual void Setup() = 0;
+    virtual bool Setup() = 0;
 
     virtual void PrepareFrame(bool resize) = 0;
 

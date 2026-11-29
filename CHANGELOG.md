@@ -4,6 +4,7 @@
 
 ## Unreleased — 0.1.0
 
+- Android 新增 CPU 软件光栅后端；设置页和启动参数支持 Vulkan / OpenGL / CPU 切换，保留页面与控件状态。新增防录屏开关，统一应用到主窗口和独立子窗口，并支持可选持久化。
 - C++17 Miuix 风格组件、Overlay 与 Window 层、路由及可中断过渡；颜色工具与 CPU Glass。
 - Dear ImGui 1.93.0 动态纹理 / 字体适配；Android Vulkan / OpenGL 宿主与临时系统输入法桥接。
 - 设计参数 / 语义色、局部主题、可选持久化、字体感知布局 / 安全区域协议和大字号示例。

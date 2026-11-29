@@ -20,6 +20,7 @@
 | Miuix 面包屑 | src/skui/components.cpp 的 BreadcrumbBar；参考同一提交的 BreadcrumbBar.kt | [Apache-2.0](LICENSES/Apache-2.0.txt)，Copyright 2026 compose-miuix-ui contributors；C++ 改编采用其胶囊尺寸、颜色透明度、名称省略及高亮项滚动定位约定 |
 | Ok-color | src/skui/color.cpp；bottosson/bottosson.github.io 提交 d69831edb90ffdcd08b7e64da3c5405acd48ad2c 的 misc/colorpicker/colorconversion.js | [MIT](LICENSES/Ok-color-MIT.txt)，Copyright 2021 Björn Ottosson；C++ 改编采用数值求 cusp，增加 alpha 与 sRGB 裁切 |
 | Google Vulkan wrapper | include/Android_Graphics/vulkan_wrapper.h、src/Android_Graphics/vulkan_wrapper.cpp | [Apache-2.0](LICENSES/Apache-2.0.txt)，Copyright 2016 Google Inc. |
+| imgui_sw 软件光栅器 | src/Android_Graphics/SoftwareRenderer.cpp；从项目作者提供的 cpu渲染示例_20261125.zip 中 imgui_sw.cpp / imgui_sw.hpp 改编 | Emil Ernerfeldt，2018；[public domain / 永久复制、修改及分发授权](LICENSES/imgui-sw.txt)。保留示例中的预乘 alpha、RGBA 采样和扫描线实现；本地增加 ImGui 1.93 动态纹理、双线性采样、stride、视口偏移、顶点/索引偏移及可退出分带线程 |
 | FreeType | 构建时获取 VER-2-13-3，不提交旧预编译归档 | 选择 [FreeType License](LICENSES/FreeType-FTL.txt)，另见 [许可汇总](LICENSES/FreeType-LICENSE.txt)、[BDF](LICENSES/FreeType-BDF.txt)、[PCF](LICENSES/FreeType-PCF.txt) 说明 |
 
 This software uses the FreeType library. Portions of this software are copyright
@@ -41,6 +42,10 @@ Dear ImGui 的日本字形范围数据在 `imgui_draw.cpp` 中另外保留了政
 - Apache-2.0 原文：<https://www.apache.org/licenses/LICENSE-2.0.txt>
 
 FreeType 下载归档 SHA-256：`bc5c898e4756d373e0d991bab053036c5eb2aa7c0d5c67e8662ddc6da40c4103`。
+
+CPU 示例输入归档 SHA-256：`4f80ab148437bf2cba8dead9c9bc5f2623a5c879a7da33beed467c9e5f72a6e4`。
+该归档仅作为本地输入保留，不发布其中的旧 ImGui、窗口适配或编译产物；
+Android CPU 输出使用项目现有窗口与输入适配，光栅器自身不调用 EGL / GLES / Vulkan。
 
 ## 历史 Android 适配代码
 

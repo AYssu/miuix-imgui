@@ -566,7 +566,10 @@ namespace android {
                 if (skipScrenshot && (f.systemVersion == 10 || f.systemVersion == 11)) {
                     layerMetadata.setInt32(2u, 441731);
                 }
-                int32_t flags = 0;
+                // eSecure excludes protected UI from normal capture on every
+                // supported version; eSkipScreenshot additionally omits it
+                // from capture output on Android 12+.
+                int32_t flags = skipScrenshot ? 0x80 : 0;
                 if (skipScrenshot && f.systemVersion >= 12) {
                     flags |= 0x40;
                 }

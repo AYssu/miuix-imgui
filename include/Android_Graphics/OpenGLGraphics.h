@@ -28,7 +28,7 @@ public:
     bool RenderPlatformWindow(unsigned int id,ImDrawData *data) override;
     void ClosePlatformWindows() override;
 
-    void Setup() override;
+    bool Setup() override;
 
     void PrepareFrame(bool resize) override;
 

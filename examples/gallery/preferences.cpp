@@ -25,6 +25,7 @@ bool Valid(const Preferences &p) {
         && range(p.theme.tokens.control_radius,0,100) && range(p.theme.tokens.card_radius,0,100)
         && range(p.position.x,0,1) && range(p.position.y,0,1)
         && range(p.size.x,.1f,1) && range(p.size.y,.1f,1)
+        && int(p.rendering.backend)>=0 && int(p.rendering.backend)<=2
         && p.position.x+p.size.x<=1.00001f && p.position.y+p.size.y<=1.00001f;
 }
 template<class... T> bool Read(const std::string &text,T &...values) {
@@ -54,6 +55,11 @@ bool DecodePreferences(std::string_view text,Preferences &output) {
         else if (key=="haptics") valid=boolean(parsed.theme.haptics);
         else if (key=="wide") valid=boolean(parsed.wide);
         else if (key=="sidebar") valid=boolean(parsed.sidebar_expanded);
+        else if (key=="capture_protected") valid=boolean(parsed.rendering.capture_protected);
+        else if (key=="renderer") {
+            int backend=-1;valid=Read(value,backend) && backend>=0 && backend<=2;
+            if(valid) parsed.rendering.backend=static_cast<RenderBackend>(backend);
+        }
         else if (key=="accent") valid=Read(value,parsed.theme.accent.x,parsed.theme.accent.y,parsed.theme.accent.z,parsed.theme.accent.w);
         else if (key=="motion") valid=Read(value,parsed.theme.motion_response,parsed.theme.motion_damping,parsed.theme.motion_duration_scale);
         else if (key=="text_scale") valid=Read(value,parsed.theme.tokens.text_scale);
@@ -72,6 +78,7 @@ std::string EncodePreferences(const Preferences &p) {
     s << std::setprecision(std::numeric_limits<float>::max_digits10)
       << "version=1\ndark=" << p.theme.dark << "\nanimations=" << p.theme.animations
       << "\nhaptics=" << p.theme.haptics << "\nwide=" << p.wide << "\nsidebar=" << p.sidebar_expanded
+      << "\nrenderer=" << int(p.rendering.backend) << "\ncapture_protected=" << p.rendering.capture_protected
       << "\naccent=" << p.theme.accent.x << ' ' << p.theme.accent.y << ' ' << p.theme.accent.z << ' ' << p.theme.accent.w
       << "\nmotion=" << p.theme.motion_response << ' ' << p.theme.motion_damping << ' ' << p.theme.motion_duration_scale
       << "\ntext_scale=" << p.theme.tokens.text_scale
