@@ -4,6 +4,7 @@
 
 ## Unreleased — 0.1.0
 
+- Android 输入桥接启动时异步预探测，临时 APK 编辑请求提前排队；键盘打开期间切换输入框复用连接，结束通知与卸载解耦，并对尚未就绪的输入连接短暂重试。结束输入仍清理辅助包。
 - Android 新增 CPU 软件光栅后端；设置页和启动参数支持 Vulkan / OpenGL / CPU 切换，保留页面与控件状态。新增防录屏开关，统一应用到主窗口和独立子窗口，并支持可选持久化。
 - C++17 Miuix 风格组件、Overlay 与 Window 层、路由及可中断过渡；颜色工具与 CPU Glass。
 - Dear ImGui 1.93.0 动态纹理 / 字体适配；Android Vulkan / OpenGL 宿主与临时系统输入法桥接。

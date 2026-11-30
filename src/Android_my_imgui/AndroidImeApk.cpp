@@ -291,7 +291,7 @@ int RunApkHost() {
                     auto line = incoming.substr(0, newline + 1);
                     incoming.erase(0, newline + 1);
                     if (line.compare(0, 7, "SKUI D ") == 0) completed = line;
-                    else to_parent += line;
+                    to_parent += line;
                 }
             } else if (count == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
                 if (Diagnostics()) std::fprintf(stderr, "[IME APK] activity disconnected\n");
@@ -305,10 +305,6 @@ int RunApkHost() {
     FlushParent(to_parent);
     if (!healthy && !parent_closed) Error("临时输入连接中断");
     bool removed = temporary.Remove();
-    if (!completed.empty()) {
-        to_parent = completed;
-        FlushParent(to_parent);
-    }
     return removed && healthy ? 0 : 6;
 }
 } // namespace AndroidIme

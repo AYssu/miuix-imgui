@@ -106,8 +106,10 @@ void Reap() {
     retired.erase(std::remove_if(retired.begin(), retired.end(), [](const Child &process) {
         int status = 0;
         auto result = waitpid(process.pid, &status, WNOHANG);
-        if (result == process.pid && process.apk && (!WIFEXITED(status) || WEXITSTATUS(status) != 0))
+        if (result == process.pid && process.apk && (!WIFEXITED(status) || WEXITSTATUS(status) != 0)) {
             cleanup_failed = true;
+            if(error.empty()) error="临时输入辅助进程异常退出，请检查辅助包是否已清理";
+        }
         return result == process.pid || (result < 0 && errno == ECHILD);
     }), retired.end());
 }
@@ -222,7 +224,7 @@ void Message(const std::string &line) {
     if (kind == 'A' || kind == 'F') {
         probe_done = true;
         probe_supported = kind == 'A';
-        if (probe_supported && target && !open_command.empty()) Send(open_command);
+        if (probe_supported && !using_apk && target && !open_command.empty()) Send(open_command);
         if (!probe_supported && !using_apk && !diagnosing) fallback_requested = true;
         return;
     }
@@ -265,9 +267,8 @@ void Handle(skui::TextInputEvent &event, void *) {
     if (event.active) {
         active_frame = ImGui::GetFrameCount();
         if (event.id != target) {
-            // An APK owns one editing session. Its monitor finishes uninstalling
-            // under a cross-process lock while the next renderer frame continues.
-            if (using_apk && channel >= 0) CloseTransport();
+            // Moving between fields while editing reuses the registered window.
+            // Only ending input retires the APK and starts uninstalling it.
             if (!Start(direct_unavailable)) {
                 if (!direct_unavailable) {
                     direct_unavailable = true;
@@ -287,7 +288,9 @@ void Handle(skui::TextInputEvent &event, void *) {
             open_command = "O " + std::to_string(session) + " " + std::to_string(event.capacity) + " " +
                  std::to_string(ConvertOffset(event.buffer, selection_start, true)) + " " +
                  std::to_string(ConvertOffset(event.buffer, selection_end, true)) + " " + Hex(event.buffer);
-            if (probe_done && probe_supported) Send(open_command);
+            // A registered APK can queue its editor request with the probe;
+            // waiting for A adds a renderer/Activity round trip to every open.
+            if (using_apk || (probe_done && probe_supported)) Send(open_command);
         }
     }
     if (event.id != target)
@@ -329,7 +332,15 @@ int RunHost() {
           "skui.android.NativeIme", static_cast<char *>(nullptr));
     return 6;
 }
-void Init() { skui::SetTextInputHandler(Handle); }
+void Init() {
+    skui::SetTextInputHandler(Handle);
+    // Probe without focusing a window or installing an APK. The first click
+    // can use an already-running bridge, or skip a rejected direct route.
+    if (!direct_unavailable && !Start(false)) {
+        direct_unavailable=true;
+        error.clear();
+    }
+}
 void Poll() {
     Reap();
     if (channel < 0)
@@ -359,12 +370,13 @@ void Poll() {
     }
     bool timed_out = (!ready || !probe_done) && std::chrono::steady_clock::now() - launched
             > std::chrono::seconds(using_apk ? 60 : 8);
-    if (!using_apk && !diagnosing && (fallback_requested || ((closed || timed_out) && target && !finished))) {
+    if (!using_apk && !diagnosing && (fallback_requested || ((closed || timed_out) && !finished))) {
         direct_unavailable = true;
         fallback_requested = false;
         CloseTransport();
+        error.clear();
         finished = false;
-        if (target && Start(true)) error.clear();
+        if (target && Start(true)) {Send(open_command);error.clear();}
         else if (target) finished = true;
         return;
     }
@@ -378,6 +390,9 @@ void Poll() {
 void EndFrame() {
     if (target && active_frame != ImGui::GetFrameCount()) {
         Send("H " + std::to_string(session));
+        // An APK finish is terminal. Do not send a new field to a window that
+        // is already closing while its monitor removes the package.
+        if (using_apk) CloseTransport();
         target = 0;
         pending = finished = false;
         keyboard_height = 0;

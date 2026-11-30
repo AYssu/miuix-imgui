@@ -2,6 +2,8 @@
 #include <string>
 
 namespace AndroidIme {
+// Starts a non-focusing direct capability probe; Poll drives it asynchronously.
+// APK installation remains on demand, after an editor is activated.
 void Init();
 void Poll();
 void EndFrame();

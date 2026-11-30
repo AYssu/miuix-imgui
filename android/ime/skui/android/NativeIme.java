@@ -46,6 +46,7 @@ public final class NativeIme {
     private int lastHeight = -1;
     private long hiddenSince, openedAt;
     private boolean stopped;
+    private final Runnable keyboardRequest = this::showKeyboard;
 
     private NativeIme(Context context) {
         this(context, line -> { System.out.println(line); System.out.flush(); }, null, () -> System.exit(0));
@@ -199,13 +200,21 @@ public final class NativeIme {
         }
         view.requestFocus();
         ime.restartInput(view);
-        main.postDelayed(this::showKeyboard, 80);
+        main.removeCallbacks(keyboardRequest);
+        main.post(keyboardRequest);
     }
 
     private void showKeyboard() {
-        if (!editing || !attached || !view.hasWindowFocus()) return;
-        try { ime.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT); }
-        catch (RuntimeException error) { report(error); finish(); }
+        if (!editing || !attached || stopped || lastHeight > 0) return;
+        if (view.hasWindowFocus()) {
+            try { ime.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT); }
+            catch (RuntimeException error) { report(error); finish(); return; }
+        }
+        // Some ROMs deliver focus before the editor connection is ready. Retry
+        // briefly instead of losing the request and waiting for the 6 s timeout.
+        main.removeCallbacks(keyboardRequest);
+        if (android.os.SystemClock.uptimeMillis() - openedAt < 3000)
+            main.postDelayed(keyboardRequest, 100);
     }
 
     private void finish() {
@@ -215,6 +224,7 @@ public final class NativeIme {
         int end = Math.max(0, Selection.getSelectionEnd(text));
         send("T " + session + " " + start + " " + end + " " + hex(text.toString()));
         editing = false;
+        main.removeCallbacks(keyboardRequest);
         if (attached) {
             attached = false;
             try { ime.hideSoftInputFromWindow(view.getWindowToken(), 0); }
@@ -328,7 +338,10 @@ public final class NativeIme {
         @Override public boolean onCheckIsTextEditor() { return true; }
         @Override public void onWindowFocusChanged(boolean focused) {
             super.onWindowFocusChanged(focused);
-            if (focused && editing) main.post(NativeIme.this::showKeyboard);
+            if (focused && editing) {
+                main.removeCallbacks(keyboardRequest);
+                main.post(keyboardRequest);
+            }
         }
         @Override public boolean onKeyPreIme(int code, KeyEvent event) {
             if (code == KeyEvent.KEYCODE_BACK) {

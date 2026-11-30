@@ -33,12 +33,16 @@ int main(int argc, char **argv) {
         return 0;
     }
     std::string mode = argc > 1 ? argv[1] : "input";
-    if (mode == "direct") setenv("SKUI_TEST_REAL_DIRECT", "1", 1);
+    if (mode == "direct" || mode == "direct-warm") setenv("SKUI_TEST_REAL_DIRECT", "1", 1);
     char buffer[256] = "你好😀";
     int selection = static_cast<int>(std::strlen(buffer));
     bool shown = false, done = false, cancelled = false, failed = false;
+    bool switched = false;
+    int opens = 0;
+    ImGuiID field = 42;
     auto began = std::chrono::steady_clock::now();
     auto shown_at = began;
+    auto requested_at = began;
     AndroidIme::Init();
     std::printf("[TEST] pid=%d mode=%s\n", getpid(), mode.c_str());
     while (std::chrono::steady_clock::now() - began < std::chrono::seconds(65)) {
@@ -46,8 +50,21 @@ int main(int argc, char **argv) {
         AndroidIme::Poll();
         auto error = AndroidIme::ConsumeError();
         if (!error.empty()) { std::fprintf(stderr, "[TEST] error=%s\n", error.c_str()); failed = true; break; }
+        if ((mode == "warm" || mode == "direct-warm") &&
+                std::chrono::steady_clock::now()-began < std::chrono::seconds(1)) {
+            AndroidIme::EndFrame();
+            requested_at=std::chrono::steady_clock::now();
+            usleep(10000);
+            continue;
+        }
+        if (mode == "switch" && shown && !switched &&
+                std::chrono::steady_clock::now()-shown_at > std::chrono::milliseconds(300)) {
+            switched=true;field=43;
+            std::strcpy(buffer,"第二个😀");selection=static_cast<int>(std::strlen(buffer));
+            std::puts("[TEST] switched field");
+        }
         if (!cancelled) {
-            skui::TextInputEvent event{42, buffer, sizeof(buffer), {}, {}, true, frame == 1, selection, selection};
+            skui::TextInputEvent event{field, buffer, sizeof(buffer), {}, {}, true, frame == 1, selection, selection};
             input_handler(event, input_data);
             selection = event.selection_end;
             if (event.changed) std::printf("[TEST] text=%s selection=%d\n", buffer, selection);
@@ -56,15 +73,23 @@ int main(int argc, char **argv) {
         if (!shown && AndroidIme::KeyboardHeight() > 0) {
             shown = true;
             shown_at = std::chrono::steady_clock::now();
-            std::printf("[TEST] keyboard=%g\n", AndroidIme::KeyboardHeight());
+            ++opens;
+            auto latency=std::chrono::duration<double,std::milli>(shown_at-requested_at).count();
+            std::printf("[TEST] keyboard=%g latency_ms=%.0f open=%d\n", AndroidIme::KeyboardHeight(),latency,opens);
         }
         if (shown && mode == "disconnect") {
             std::puts("[TEST] disconnecting renderer without Shutdown");
             _exit(0);
         }
-        if (shown && mode == "cancel" && std::chrono::steady_clock::now() - shown_at > std::chrono::milliseconds(300))
+        if (shown && (mode == "cancel" || mode == "warm" || mode == "direct-warm" || mode == "reopen") &&
+                std::chrono::steady_clock::now() - shown_at > std::chrono::milliseconds(300))
             cancelled = true;
         AndroidIme::EndFrame();
+        if (cancelled && mode == "reopen" && opens == 1 &&
+                std::chrono::steady_clock::now()-shown_at > std::chrono::milliseconds(400)) {
+            shown=cancelled=false;field=43;requested_at=std::chrono::steady_clock::now();
+            std::puts("[TEST] reopening during cleanup");
+        }
         if (cancelled && std::chrono::steady_clock::now() - shown_at > std::chrono::seconds(2)) { done = true; break; }
         usleep(10000);
     }
