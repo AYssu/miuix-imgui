@@ -39,6 +39,7 @@ int main(int argc, char **argv) {
     bool shown = false, done = false, cancelled = false, failed = false;
     bool switched = false;
     int opens = 0;
+    bool idle_reported = false;
     ImGuiID field = 42;
     auto began = std::chrono::steady_clock::now();
     auto shown_at = began;
@@ -81,16 +82,34 @@ int main(int argc, char **argv) {
             std::puts("[TEST] disconnecting renderer without Shutdown");
             _exit(0);
         }
-        if (shown && (mode == "cancel" || mode == "warm" || mode == "direct-warm" || mode == "reopen") &&
-                std::chrono::steady_clock::now() - shown_at > std::chrono::milliseconds(300))
+        const bool lifecycle = mode == "reopen" || mode == "reuse" || mode == "expiry" || mode == "hold" || mode == "churn";
+        auto cancel_delay = mode == "hold" && opens == 2 ? std::chrono::milliseconds(11000) : std::chrono::milliseconds(300);
+        if (shown && (mode == "cancel" || mode == "warm" || mode == "direct-warm" || lifecycle) &&
+                std::chrono::steady_clock::now() - shown_at > cancel_delay)
             cancelled = true;
         AndroidIme::EndFrame();
-        if (cancelled && mode == "reopen" && opens == 1 &&
-                std::chrono::steady_clock::now()-shown_at > std::chrono::milliseconds(400)) {
-            shown=cancelled=false;field=43;requested_at=std::chrono::steady_clock::now();
-            std::puts("[TEST] reopening during cleanup");
+        auto idle_age = std::chrono::steady_clock::now() - shown_at;
+        if (cancelled && mode == "expiry" && opens == 1 && !idle_reported && idle_age > std::chrono::seconds(12)) {
+            idle_reported = true;
+            std::puts("[TEST] grace expired");
         }
-        if (cancelled && std::chrono::steady_clock::now() - shown_at > std::chrono::seconds(2)) { done = true; break; }
+        if (cancelled && mode == "churn" && opens == 1 && !switched && idle_age > std::chrono::milliseconds(400)) {
+            switched = true; cancelled = false; field = 43;
+            std::puts("[TEST] transient activation while closing");
+        }
+        if (mode == "churn" && opens == 1 && !idle_reported && idle_age > std::chrono::milliseconds(900)) {
+            idle_reported = true;
+            std::puts("[TEST] resume helper");
+        }
+        auto reopen_delay = mode == "churn" ? std::chrono::milliseconds(1100) : mode == "expiry" ? std::chrono::milliseconds(13000) :
+                mode == "hold" ? std::chrono::milliseconds(8000) :
+                mode == "reuse" ? std::chrono::milliseconds(2300) : std::chrono::milliseconds(400);
+        if (cancelled && lifecycle && opens == 1 && idle_age > reopen_delay) {
+            shown=cancelled=false;field=43;requested_at=std::chrono::steady_clock::now();
+            std::puts("[TEST] reopening input");
+        }
+        if (cancelled && (!lifecycle || opens == 2) &&
+                std::chrono::steady_clock::now() - shown_at > cancel_delay + std::chrono::seconds(2)) { done = true; break; }
         usleep(10000);
     }
     AndroidIme::Shutdown();

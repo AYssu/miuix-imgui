@@ -12,7 +12,7 @@ import time
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--serial", required=True)
 parser.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[1] / "build/arm64-v8a")
-parser.add_argument("--mode", choices=("all", "input", "cancel", "disconnect", "direct", "warm", "direct-warm", "switch", "reopen", "install-disconnect", "monitor-stop", "collision"), default="all")
+parser.add_argument("--mode", choices=("all", "input", "cancel", "disconnect", "direct", "warm", "direct-warm", "switch", "reopen", "reuse", "expiry", "hold", "churn", "install-disconnect", "monitor-stop", "collision"), default="all")
 args = parser.parse_args()
 adb = ["adb", "-s", args.serial]
 package = "skui.android.imehelper"
@@ -61,6 +61,7 @@ def run(mode, collision=False):
     threading.Thread(target=read, daemon=True).start()
     lines, stage, renderer_pid = [], 0, None
     helper_pid = None
+    frozen_helper = None
     commit_deadline, commit_attempted = 0, False
     deadline = time.monotonic() + 80
     try:
@@ -98,6 +99,19 @@ def run(mode, collision=False):
                         monitors.append(fields[0])
                 assert len(monitors) == 1, monitors
                 assert shell("kill -TERM " + monitors[0], True).returncode == 0
+            if mode == "churn" and "[TEST] keyboard=" in line and not helper_pid:
+                helper_pid = shell("pidof " + package, True).stdout.strip()
+                assert helper_pid and helper_pid.isdigit()
+                assert shell("kill -STOP " + helper_pid, True).returncode == 0
+                frozen_helper = helper_pid
+            if mode == "churn" and "[TEST] resume helper" in line:
+                assert frozen_helper
+                assert shell("kill -CONT " + frozen_helper, True).returncode == 0
+                frozen_helper = None
+            if "[TEST] grace expired" in line:
+                assert not installed(), "Helper still installed after ten seconds idle"
+            if mode in ("reuse", "hold") and "[TEST] reopening input" in line:
+                assert installed(), "Helper removed before the reuse deadline"
             if mode == "switch" and "[TEST] keyboard=" in line:
                 helper_pid = shell("pidof " + package, True).stdout.strip()
                 assert helper_pid, "Temporary editor process missing"
@@ -139,12 +153,14 @@ def run(mode, collision=False):
             if mode in ("input", "direct", "switch"):
                 initial = "第二个😀" if mode == "switch" else "你好😀"
                 assert "done=1 final=" + initial + "ab\n" in transcript, transcript
-            if mode == "reopen":
+            if mode in ("reopen", "reuse", "expiry", "hold", "churn"):
                 assert "open=2" in transcript, transcript
         if not collision:
             clean()
         print("PASS", mode, flush=True)
     finally:
+        if frozen_helper:
+            shell("kill -CONT " + frozen_helper, True)
         # Only the PID printed by this test is eligible for emergency cleanup.
         if child.poll() is None:
             if renderer_pid:
@@ -157,7 +173,7 @@ assert not processes(), "Existing input/demo instance: stop it before device tes
 assert not installed(), "An existing helper package must be preserved; refusing to test"
 subprocess.run(adb + ["push", str(args.build / "skui-ime-tests"), remote], check=True)
 assert shell("chmod 755 " + remote, True).returncode == 0
-modes = ("input", "cancel", "warm", "switch", "reopen", "disconnect", "install-disconnect", "monitor-stop", "direct", "direct-warm", "collision") if args.mode == "all" else (args.mode,)
+modes = ("input", "cancel", "warm", "switch", "reopen", "reuse", "expiry", "hold", "churn", "disconnect", "install-disconnect", "monitor-stop", "direct", "direct-warm", "collision") if args.mode == "all" else (args.mode,)
 for mode in modes:
     if mode != "collision":
         run(mode)

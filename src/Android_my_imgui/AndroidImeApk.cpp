@@ -260,49 +260,101 @@ int RunApkHost() {
             std::string(package) + "/skui.android.ImeActivity", "--activity-no-animation",
             "--ei", "port", std::to_string(ntohs(address.sin_port)), "--es", "token", token}, output);
     int peer = success && !ParentClosed() ? Accept(server, token) : -1;
-    close(server);
+    struct Server { int fd; ~Server() { close(fd); } } listening{server};
     if (peer < 0) { if (!ParentClosed()) Error("临时输入窗口连接失败：" + output); return 6; }
     if (Diagnostics()) std::fprintf(stderr, "[IME APK] registered activity connected\n");
 
     std::string to_app, to_parent, incoming, completed;
     bool parent_closed = false;
     bool healthy = true;
-    while (completed.empty()) {
-        if (cancelled) { parent_closed = true; break; }
-        pollfd descriptors[2] = {{STDIN_FILENO, static_cast<short>(POLLIN | (to_parent.empty() ? 0 : POLLOUT)), 0},
-                {peer, static_cast<short>(POLLIN | (to_app.empty() ? 0 : POLLOUT)), 0}};
-        if (poll(descriptors, 2, 100) < 0) { if (errno == EINTR) continue; healthy = false; break; }
-        if (descriptors[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+    for (;;) {
+        completed.clear();
+        while (completed.empty()) {
+            if (cancelled) { parent_closed = true; break; }
+            pollfd descriptors[2] = {{STDIN_FILENO, static_cast<short>(POLLIN | (to_parent.empty() ? 0 : POLLOUT)), 0},
+                    {peer, static_cast<short>(POLLIN | (to_app.empty() ? 0 : POLLOUT)), 0}};
+            if (poll(descriptors, 2, 100) < 0) { if (errno == EINTR) continue; healthy = false; break; }
+            if (descriptors[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+                char bytes[4096];
+                auto count = recv(STDIN_FILENO, bytes, sizeof(bytes), MSG_DONTWAIT);
+                if (count > 0) to_app.append(bytes, static_cast<size_t>(count));
+                else if (count == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+                    if (Diagnostics()) std::fprintf(stderr, "[IME APK] renderer disconnected\n");
+                    parent_closed = true; break;
+                }
+            }
+            if (descriptors[1].revents & (POLLIN | POLLHUP | POLLERR)) {
+                char bytes[4096];
+                auto count = recv(peer, bytes, sizeof(bytes), MSG_DONTWAIT);
+                if (count > 0) {
+                    incoming.append(bytes, static_cast<size_t>(count));
+                    size_t newline;
+                    while ((newline = incoming.find('\n')) != std::string::npos) {
+                        auto line = incoming.substr(0, newline + 1);
+                        incoming.erase(0, newline + 1);
+                        if (line.compare(0, 7, "SKUI D ") == 0) completed = line;
+                        to_parent += line;
+                    }
+                } else if (count == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+                    if (Diagnostics()) std::fprintf(stderr, "[IME APK] activity disconnected\n");
+                    break;
+                }
+            }
+            if (!Write(peer, to_app) || !Write(STDOUT_FILENO, to_parent)) { healthy = false; break; }
+            if (to_app.size() + to_parent.size() + incoming.size() > 262144) { healthy = false; break; }
+        }
+        close(peer);
+        // The Activity has finished and relinquished focus. Keep only our owned
+        // package, never an input window, while waiting for another edit.
+        FlushParent(to_parent);
+        if (parent_closed || !healthy || completed.empty()) break;
+        if (Diagnostics()) std::fprintf(stderr, "[IME APK] idle reuse window started (10 s)\n");
+        auto idle_deadline = Clock::now() + std::chrono::seconds(10);
+        std::string commands;
+        bool reopen = false;
+        to_app.clear();
+        incoming.clear();
+        while (!reopen && !parent_closed && Clock::now() < idle_deadline) {
+            if (cancelled) { parent_closed = true; break; }
+            pollfd descriptor{STDIN_FILENO, POLLIN, 0};
+            int result = poll(&descriptor, 1, 50);
+            if (result < 0) { if (errno == EINTR) continue; healthy = false; break; }
+            if (!result) continue;
             char bytes[4096];
             auto count = recv(STDIN_FILENO, bytes, sizeof(bytes), MSG_DONTWAIT);
-            if (count > 0) to_app.append(bytes, static_cast<size_t>(count));
-            else if (count == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
-                if (Diagnostics()) std::fprintf(stderr, "[IME APK] renderer disconnected\n");
-                parent_closed = true; break;
+            if (count <= 0) {
+                if (count == 0 || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)) parent_closed = true;
+                continue;
+            }
+            commands.append(bytes, static_cast<size_t>(count));
+            if (commands.size() > 65536) { healthy = false; break; }
+            size_t newline;
+            while ((newline = commands.find('\n')) != std::string::npos) {
+                auto command = commands.substr(0, newline);
+                commands.erase(0, newline + 1);
+                if (command == "Q") { parent_closed = true; break; }
+                if (command.compare(0, 2, "O ") == 0) { to_app = "P\n" + command + "\n"; reopen = true; }
+                else if (reopen) to_app += command + "\n";
             }
         }
-        if (descriptors[1].revents & (POLLIN | POLLHUP | POLLERR)) {
-            char bytes[4096];
-            auto count = recv(peer, bytes, sizeof(bytes), MSG_DONTWAIT);
-            if (count > 0) {
-                incoming.append(bytes, static_cast<size_t>(count));
-                size_t newline;
-                while ((newline = incoming.find('\n')) != std::string::npos) {
-                    auto line = incoming.substr(0, newline + 1);
-                    incoming.erase(0, newline + 1);
-                    if (line.compare(0, 7, "SKUI D ") == 0) completed = line;
-                    to_parent += line;
-                }
-            } else if (count == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
-                if (Diagnostics()) std::fprintf(stderr, "[IME APK] activity disconnected\n");
-                break;
-            }
+        if (parent_closed || !healthy) break;
+        if (!reopen) {
+            // Tell the adapter this is expected expiration, so a simultaneous click
+            // can retry after the old monitor releases the installation lock.
+            to_parent = "SKUI I\n";
+            FlushParent(to_parent);
+            break;
         }
-        if (!Write(peer, to_app) || !Write(STDOUT_FILENO, to_parent)) { healthy = false; break; }
-        if (to_app.size() + to_parent.size() + incoming.size() > 262144) { healthy = false; break; }
+        to_app += commands;
+        // The previous Activity closes itself on completion. am start creates the
+        // next window in the still-installed app, without another pm install.
+        success = Run({"/system/bin/am", "start", "--user", temporary.user, "-n",
+                std::string(package) + "/skui.android.ImeActivity", "--activity-no-animation",
+                "--ei", "port", std::to_string(ntohs(address.sin_port)), "--es", "token", token}, output);
+        peer = success && !ParentClosed() ? Accept(server, token) : -1;
+        if (peer < 0) { if (!ParentClosed()) Error("临时输入窗口重连失败：" + output); healthy = false; break; }
+        if (Diagnostics()) std::fprintf(stderr, "[IME APK] reused installed input package\n");
     }
-    close(peer);
-    FlushParent(to_parent);
     if (!healthy && !parent_closed) Error("临时输入连接中断");
     bool removed = temporary.Remove();
     return removed && healthy ? 0 : 6;

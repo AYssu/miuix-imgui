@@ -32,7 +32,8 @@ float keyboard_height = 0;
 bool pending = false, finished = false, ready = false;
 bool probe_done = false, probe_supported = false;
 bool using_apk = false, direct_unavailable = false, fallback_requested = false;
-bool diagnosing = false, terminal_received = false;
+bool diagnosing = false, idle_expired = false;
+unsigned long long closing_session = 0;
 bool cleanup_failed = false;
 std::string received, outgoing, text, error, open_command;
 size_t open_capacity = 0;
@@ -126,6 +127,8 @@ void CloseTransport() {
     received.clear();
     outgoing.clear();
     keyboard_height = 0;
+    closing_session = 0;
+    idle_expired = false;
 }
 bool Start(bool temporary_apk) {
     if (channel >= 0)
@@ -206,7 +209,7 @@ bool Start(bool temporary_apk) {
     outgoing.clear();
     ready = false;
     using_apk = temporary_apk;
-    probe_done = probe_supported = terminal_received = false;
+    probe_done = probe_supported = idle_expired = false;
     launched = std::chrono::steady_clock::now();
     Send("P");
     return true;
@@ -221,6 +224,7 @@ void Message(const std::string &line) {
         ready = true;
         return;
     }
+    if (kind == 'I' && using_apk) { idle_expired = true; return; }
     if (kind == 'A' || kind == 'F') {
         probe_done = true;
         probe_supported = kind == 'A';
@@ -238,9 +242,14 @@ void Message(const std::string &line) {
         return;
     }
     unsigned long long incoming_session;
-    if (!(input >> incoming_session) || incoming_session != session)
-        return;
-    if (kind == 'D' && using_apk) terminal_received = true;
+    if (!(input >> incoming_session)) return;
+    // A field may reactivate before the preceding Activity has finished. Wait
+    // for its completion before opening a fresh registered input window.
+    if (kind == 'D' && using_apk && incoming_session == closing_session) {
+        closing_session = 0;
+        if (target && incoming_session != session) Send(open_command);
+    }
+    if (incoming_session != session) return;
     if (!target) return;
     if (kind == 'T') {
         int start, end;
@@ -268,7 +277,8 @@ void Handle(skui::TextInputEvent &event, void *) {
         active_frame = ImGui::GetFrameCount();
         if (event.id != target) {
             // Moving between fields while editing reuses the registered window.
-            // Only ending input retires the APK and starts uninstalling it.
+            // Completed Activities close immediately; the monitor retains the
+            // installed package for a ten-second reuse window.
             if (!Start(direct_unavailable)) {
                 if (!direct_unavailable) {
                     direct_unavailable = true;
@@ -290,7 +300,7 @@ void Handle(skui::TextInputEvent &event, void *) {
                  std::to_string(ConvertOffset(event.buffer, selection_end, true)) + " " + Hex(event.buffer);
             // A registered APK can queue its editor request with the probe;
             // waiting for A adds a renderer/Activity round trip to every open.
-            if (using_apk || (probe_done && probe_supported)) Send(open_command);
+            if ((using_apk && !closing_session) || (!using_apk && probe_done && probe_supported)) Send(open_command);
         }
     }
     if (event.id != target)
@@ -380,8 +390,18 @@ void Poll() {
         else if (target) finished = true;
         return;
     }
-    if (closed || timed_out || terminal_received) {
-        if (error.empty() && target && !finished && !terminal_received)
+    if (idle_expired) {
+        // The monitor announced expiration before uninstalling. A click racing
+        // that boundary starts a new monitor, serialized by the package lock.
+        CloseTransport();
+        if (target && !finished) {
+            if (Start(true)) Send(open_command);
+            else finished = true;
+        }
+        return;
+    }
+    if (closed || timed_out) {
+        if (error.empty() && target && !finished)
             error = "系统输入连接已退出，请重新点击输入框";
         CloseTransport();
         if (target) finished = true;
@@ -389,10 +409,12 @@ void Poll() {
 }
 void EndFrame() {
     if (target && active_frame != ImGui::GetFrameCount()) {
-        Send("H " + std::to_string(session));
-        // An APK finish is terminal. Do not send a new field to a window that
-        // is already closing while its monitor removes the package.
-        if (using_apk) CloseTransport();
+        // If activation was queued behind the preceding Activity's close, it
+        // has not opened a window yet. Cancel only that queued activation.
+        if (!using_apk || !closing_session) {
+            Send("H " + std::to_string(session));
+            if (using_apk) closing_session = session;
+        }
         target = 0;
         pending = finished = false;
         keyboard_height = 0;
